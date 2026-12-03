@@ -1,0 +1,8 @@
+pandas==2.3.3
+numpy==2.0.2
+scikit-learn==1.6.1
+matplotlib==3.9.4
+jupyter==1.1.1
+nbconvert==7.17.2
+nbformat==5.10.4
+ipykernel==6.31.0
