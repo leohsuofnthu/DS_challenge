@@ -18,16 +18,16 @@ Everything below is computed by `python src/train_evaluate.py`; every result num
 
 ## 2. Data audit and limitations: the concern register
 
-The brief lists 7 traps (marked **[T1..T7]**); the audit found more. Every item below is detected or counted in code (`src/data_loader.py::audit_summary`), and the "Handling" column says what the pipeline does about it.
+Every data issue below is detected and quantified in code (`src/data_loader.py::audit_summary`), and the "Handling" column specifies how the pipeline addresses it.
 
 ### A. File format and structure
 
 | # | Concern | Evidence | Handling / implication |
 |---|---|---|---|
-| 1 | **[T1] Fake `.xls`**: both files are text CSVs with different delimiters | Incidents: `;`, UTF-8 BOM. Planned km: `,`. `read_excel` fails | `read_csv(sep=';', encoding='utf-8-sig')` and `sep=','` |
-| 2 | **[T6] French decimal commas** in `KM planifié` | e.g. `16315,92` | `,` -> `.` before `float` |
-| 3 | **[T3] Dirty `Ligne`** | 22 raw labels in Train rows (`Ligne 1, 2` vs `Ligne 2, 1`, `Non affecté`, `02-avr`) collapse to 6 clean categories. `02-avr` (1 Train row) is the Excel date-corruption of text `2-4`. `Non affecté`/`#`: 97 Train rows (103 across all rows) | Orders canonicalised; `02-avr` -> `Multi-ligne`; unknowns -> `Inconnue`. **Multi-line incidents are kept, not dropped**: 352 Train incidents with **29.8%** major rate vs **6.7%** for single-line (4.4x), so `Multi-ligne` is a strong feature |
-| 4 | **Planned-km table has duplicate (line, day) rows** (fan-out risk) | 2,118 rows per line for 1,734 calendar days: the extra **1,536 duplicate rows are exactly the `KM planifié = 0` rows** (after dropping zeros: 0 duplicates). Several rows per day legitimately exist (one per `Tournée`) | Aggregate to **line x month first**, assert unique key, then join. A naive `(date, line)` join would double-count incidents |
+| 1 | **Fake `.xls`**: both files are text CSVs with different delimiters | Incidents: `;`, UTF-8 BOM. Planned km: `,`. `read_excel` fails | `read_csv(sep=';', encoding='utf-8-sig')` and `sep=','` |
+| 2 | **French decimal commas** in `KM planifié` | e.g. `16315,92` | `,` -> `.` before `float` |
+| 3 | **Dirty `Ligne`** | 22 raw labels in Train rows (`Ligne 1, 2` vs `Ligne 2, 1`, `Non affecté`, `02-avr`) collapse to 6 clean categories. `02-avr` (1 Train row) is the Excel date-corruption of text `2-4`. `Non affecté`/`#`: 97 Train rows (103 across all rows) | Orders canonicalised; `02-avr` -> `Multi-ligne`; unknowns -> `Inconnue`. **Multi-line incidents are kept, not dropped**: 352 Train incidents with **29.8%** major rate vs **6.7%** for single-line (4.4x), so `Multi-ligne` is a strong feature |
+| 4 | **Planned-km table has duplicate (line, day) rows** (fan-out risk) | 2,118 rows per line for 1,734 calendar days: the extra **1,536 duplicate rows are exactly the `KM planifié = 0` rows** (after dropping zeros: 0 duplicates). Each duplicated (line, day) pair is one positive-km row plus one zero-km row, spread across several `Période Exploitation` / `Type de Jour` values (all rows share `Tournée` = 001) | Aggregate to **line x month first**, assert unique key, then join. A naive `(date, line)` join would double-count incidents |
 | 5 | **`#` as missing; `Code de lieu` is not just stations** | `#` used for NA in many columns. `Code de lieu` has **229** distinct values in Train rows (metro has 68 stations): 75 contain `/`, Garage, Atelier or Tunnel (inter-station tunnels, depots, workshops) | `na_values=['#']`. No join to an external station table is possible 1:1. Instead of 229-level one-hot encoding, location enters via **past-only smoothed rates** (low over-fit risk) |
 | 5b | **Time-format drift** | `Heure de l'incident` is `HH:MM`, but **1,197** Train rows are `HH:MM:SS` with hour 24-25 (service day after midnight) | `hour % 24` on `Jour calendaire` (already the real calendar date) |
 
@@ -35,17 +35,17 @@ The brief lists 7 traps (marked **[T1..T7]**); the audit found more. Every item 
 
 | # | Concern | Evidence | Handling / implication |
 |---|---|---|---|
-| 6 | **[T2] Station vs Train mixed** | 16,394 Station rows vs 29,167 Train rows. **100% of Station rows are `02 min et moins`**; station incidents do not affect service and use different start/end definitions (STM docs) | Modelling restricted to `T`. Keeping `S` would add ~16k guaranteed negatives and inflate ROC-AUC/accuracy |
+| 6 | **Station vs Train mixed** | 16,394 Station rows vs 29,167 Train rows. **100% of Station rows are `02 min et moins`**; station incidents do not affect service and use different start/end definitions (STM docs) | Modelling restricted to `T`. Keeping `S` would add ~16k guaranteed negatives and inflate ROC-AUC/accuracy |
 | 7 | **Post-hoc causes** | `Cause primaire`/`Cause secondaire` are set after investigation; STM docs say trains can appear/update >30 days after month-end. The at-incident field is `Symptome` | Causes excluded; `Symptome` used |
 | 8 | **Outcome-type fields (target leakage)** | `Heure de reprise` defines the duration. Major rate when the flag is set: `Urgence métro=1` **73.1%**, `Évacuation` filled **62.3%**, `Dommage matériel=1` **32.6%** (base 7.0%). They are triggered *because* the incident is already serious | Excluded (enforced by `assert_no_post_hoc`). Only `CAT` (16.2% vs 4.0%), `KFS` (11.0% vs 6.8%) and `Porte` (6.3% vs 7.1%) go into the Tier 2 ablation |
-| 9 | **[T4] Duration is 8 text bins; clock times unreliable** | `Incident en minutes` is ordinal text; 56.4% of Train incidents are in `02 min et moins` (72.1% counting Station rows). No Train row has a missing start/end time, but **181 rows in the `<=2 min` bin have an end-minus-start clock difference > 2 min (max 1,202 min)** | The published bin is the label; durations are never recomputed. Per STM docs, the "incident time" for trains is the start of the *customer delay*, so this is **delay duration**, not total incident duration |
+| 9 | **Duration is 8 text bins; clock times unreliable** | `Incident en minutes` is ordinal text; 56.4% of Train incidents are in `02 min et moins` (72.1% counting Station rows). No Train row has a missing start/end time, but **181 rows in the `<=2 min` bin have an end-minus-start clock difference > 2 min (max 1,202 min)** | The published bin is the label; durations are never recomputed. Per STM docs, the "incident time" for trains is the start of the *customer delay*, so this is **delay duration**, not total incident duration |
 
 ### C. Coverage and trends
 
 | # | Concern | Evidence | Handling / implication |
 |---|---|---|---|
-| 10 | **[T7] 2-year planned-km gap** | Incidents to 2025-09-30; planned km only to 2023-09 | Normalised analysis only on 2019-01..2023-09. `KM planifié` is **not** a model feature (it would be missing for the whole 2024-2025 validation/test period) |
-| 11 | **[T5] Partial years and 30-day reporting lag** | 2023 km covers 9 months; 2025 incidents cover 9 months. 2025 monthly Train counts for Apr-Sep (247-311) are well below the same months of 2024 (345-535): 1,670 vs 2,521 Train incidents in Apr-Sep (34% lower), and major incidents fall by a similar amount (125 vs 189, 34% lower) | I cannot separate **right-censoring** from a real decline (both minor and major counts drop together). Sensitivity: test restricted to Jan-Jul 2025 gives the same result (Tier 2 HGB PR-AUC 0.326 vs 0.324). Rates are used instead of yearly totals |
+| 10 | **2-year planned-km gap** | Incidents to 2025-09-30; planned km only to 2023-09 | Normalised analysis only on 2019-01..2023-09. `KM planifié` is **not** a model feature (it would be missing for the whole 2024-2025 validation/test period) |
+| 11 | **Partial years and 30-day reporting lag** | 2023 km covers 9 months; 2025 incidents cover 9 months. 2025 monthly Train counts for Apr-Sep (247-311) are well below the same months of 2024 (345-535): 1,670 vs 2,521 Train incidents in Apr-Sep (34% lower), and major incidents fall by a similar amount (125 vs 189, 34% lower) | I cannot separate **right-censoring** from a real decline (both minor and major counts drop together). Sensitivity: test restricted to Jan-Jul 2025 gives the same result (Tier 2 HGB PR-AUC 0.326 vs 0.324). Rates are used instead of yearly totals |
 | 12 | **Structural break 2020-21** | Train incidents 5,079 (2019) -> 3,710 (2020) -> 3,565 (2021) (27% drop) while planned km moved 89.9M -> 88.0M -> 84.3M. Customer-related incidents fell 24% but non-customer incidents fell 29% too | A pandemic effect is plausible but **the data do not isolate it**, so I do not claim it. Normalised major rate was flat in 2020 (2.89 vs 3.05) |
 
 ### D. Reporting consistency

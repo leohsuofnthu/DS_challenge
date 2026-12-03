@@ -1,7 +1,7 @@
 """Parsing, cleaning and data-trap fixes for the two STM open-data files.
 
-The two raw files are named ``.xls`` but are plain-text CSVs (Trap 1 / Trap 6).
-Every fix below is tagged with the trap number used in the README data audit.
+The two raw files are named ``.xls`` but are plain-text CSVs.
+Each fix is documented in the README data-audit register.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 INCIDENTS_FILE = DATA_DIR / "incidents_metro_20260707.xls"
 KM_FILE = DATA_DIR / "kilometrage_metro_planifie_20260707.xls"
 
-# Trap 4: duration is one of 8 ordered text bins, not a number.
+# Duration is one of 8 ordered text bins, not a number.
 DURATION_BINS = [
     "02 min et moins", "03 à 04 min", "05 à 09 min", "10 à 14 min",
     "15 à 19 min", "20 à 24 min", "25 à 29 min", "30 min et plus",
@@ -28,7 +28,7 @@ LINE_NAMES = {"1": "Verte", "2": "Orange", "4": "Jaune", "5": "Bleue"}
 SINGLE_LINES = ["Verte", "Orange", "Bleue", "Jaune"]
 MATERIEL_MAP = {"73": "MR-73", "10": "MPM-10", "Non affecté": "Autre/NA"}
 
-# Window where both files overlap (Trap 7).
+# Window where both files overlap (planned km ends 2023-09).
 KM_WINDOW = (pd.Period("2019-01", "M"), pd.Period("2023-09", "M"))
 
 # Fields assigned AFTER the incident (post-hoc) -> never used as predictors.
@@ -39,7 +39,7 @@ POST_HOC_COLS = [
 
 
 def clean_ligne(raw) -> tuple[str, str | None]:
-    """Standardise the dirty ``Ligne`` field (Trap 3).
+    """Standardise the dirty ``Ligne`` field.
 
     Returns ``(ligne_clean, ligne_set)``:
       * ligne_clean in {Verte, Orange, Jaune, Bleue, Multi-ligne, Inconnue}
@@ -65,7 +65,7 @@ def clean_ligne(raw) -> tuple[str, str | None]:
 
 
 def load_incidents_raw(path: Path = INCIDENTS_FILE) -> pd.DataFrame:
-    """Read the incidents file: ';'-separated, UTF-8 BOM, '#' means missing (Trap 1, 3)."""
+    """Read the incidents file: ';'-separated, UTF-8 BOM, '#' means missing."""
     return pd.read_csv(path, sep=";", encoding="utf-8-sig", dtype=str,
                        na_values=["#"], keep_default_na=False)
 
@@ -123,7 +123,7 @@ def clean_incidents(raw: pd.DataFrame) -> pd.DataFrame:
 def load_train_incidents() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Return ``(raw, all_incidents, train_incidents)``.
 
-    Trap 2: Station ('S') incidents do not affect metro service and use different
+    Station ('S') incidents do not affect metro service and use different
     start/end definitions, so modelling is restricted to Train ('T') incidents.
     """
     raw = load_incidents_raw()
@@ -133,7 +133,7 @@ def load_train_incidents() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
 def _read_km_raw(path: Path = KM_FILE) -> pd.DataFrame:
     k = pd.read_csv(path, sep=",", dtype=str, encoding="utf-8-sig")
-    k["km"] = k["KM planifié"].str.replace(",", ".", regex=False).astype(float)  # Trap 6
+    k["km"] = k["KM planifié"].str.replace(",", ".", regex=False).astype(float)  # French decimal commas
     k["ligne_clean"] = k["Ligne"].str.replace("Ligne ", "", regex=False).str.capitalize()
     k["year_month"] = pd.PeriodIndex(k["Année civile/mois"], freq="M")
     return k
@@ -142,8 +142,8 @@ def _read_km_raw(path: Path = KM_FILE) -> pd.DataFrame:
 def load_planned_km(path: Path = KM_FILE) -> pd.DataFrame:
     """Planned KM aggregated to ONE row per line x month.
 
-    The raw file has several rows per (line, calendar day) (one per run/``Tournée``),
-    including 1,536 rows with ``km == 0``. Joining incidents to the raw rows on
+    The raw file has two rows for each (line, calendar day): one positive-km row plus
+    one zero-km row (1,536 zero rows in total; ``Tournée`` is always 001). Joining incidents to the raw rows on
     (date, line) would fan-out and double-count incidents, so we always aggregate first
     and join on the aggregated key. The assert below guards the key.
     """
@@ -166,7 +166,7 @@ def audit_summary(raw: pd.DataFrame, allinc: pd.DataFrame, km: pd.DataFrame) -> 
     kr = _read_km_raw()
     days = (KM_WINDOW[1].end_time.normalize() - KM_WINDOW[0].start_time).days + 1
     multi, single = t[t["ligne_clean"] == "Multi-ligne"], t[t["ligne_clean"].isin(SINGLE_LINES)]
-    # naive end-start difference vs the published duration bin (Trap 4 cross-check)
+    # naive end-start difference vs the published duration bin (cross-check)
     diff = _clock_minutes(raw_t["Heure de reprise"]) - _clock_minutes(raw_t["Heure de l'incident"])
     le2 = raw_t["Incident en minutes"] == "02 min et moins"
     odd_place = t["station"].str.contains(r"/|Garage|Atelier|Tunnel", case=False, regex=True)

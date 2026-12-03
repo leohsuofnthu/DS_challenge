@@ -48,7 +48,7 @@ plt.rcParams.update({"figure.dpi": 100, "savefig.dpi": 200, "font.size": 10,
 # 1. Reliability analysis (service volume vs reliability vs reporting consistency)
 # ----------------------------------------------------------------------------------
 def reliability_tables(t: pd.DataFrame, km: pd.DataFrame, allinc: pd.DataFrame) -> dict:
-    """All tables restricted to the 2019-01..2023-09 window where planned KM exists (Trap 7)."""
+    """All tables restricted to the 2019-01..2023-09 window where planned KM exists."""
     lo, hi = KM_WINDOW
     w = t[(t["year_month"] >= lo) & (t["year_month"] <= hi) & t["ligne_clean"].isin(SINGLE_LINES)]
     kmw = km[(km["year_month"] >= lo) & (km["year_month"] <= hi)]
